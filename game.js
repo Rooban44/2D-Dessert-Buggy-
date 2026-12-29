@@ -17,13 +17,17 @@ const keys = {
   left: false,
   right: false,
   brake: false,
-  jump: false
+  jump: false,
+  boost: false
 };
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
   if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
   if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.brake = true;
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') {
+    keys.boost = true;
+  }
   if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
     keys.jump = true;
   }
@@ -33,6 +37,9 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
   if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
   if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.brake = false;
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') {
+    keys.boost = false;
+  }
   if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
     keys.jump = false;
   }
@@ -47,9 +54,15 @@ const buggy = {
   vx: 0,
   vy: 0,
   maxSpeed: 380,
-  accel: 900,
-  brakeDecel: 1400,
-  friction: 550,
+  boostMaxSpeed: 520,
+  accel: 860,
+  boostAccel: 1300,
+  brakeDecel: 1450,
+  sandFriction: 520,
+  airDrag: 90,
+  airControl: 0.35,
+  slopeGravity: 420,
+  turnSensitivity: 1.35,
   jumpForce: -540,
   grounded: true,
   facing: 1,
@@ -129,7 +142,11 @@ function updateBuggy(dt) {
   if (keys.left) steerDir -= 1;
   if (keys.right) steerDir += 1;
 
-  if (keys.brake) {
+  const activeMaxSpeed = keys.boost ? buggy.boostMaxSpeed : buggy.maxSpeed;
+  const baseAccel = keys.boost ? buggy.boostAccel : buggy.accel;
+  const controlFactor = buggy.grounded ? 1 : buggy.airControl;
+
+  if (keys.brake && buggy.grounded) {
     // Active braking toward a stop
     if (buggy.vx > 0) {
       buggy.vx = Math.max(0, buggy.vx - buggy.brakeDecel * dt);
@@ -138,18 +155,26 @@ function updateBuggy(dt) {
     }
   } else if (steerDir !== 0) {
     buggy.facing = steerDir;
-    // Apply stronger deceleration when reversing direction, otherwise accelerate
     const reversing = (steerDir > 0 && buggy.vx < 0) || (steerDir < 0 && buggy.vx > 0);
-    const rate = reversing ? buggy.brakeDecel : buggy.accel;
+    const rate = reversing
+      ? buggy.brakeDecel * buggy.turnSensitivity
+      : baseAccel * controlFactor;
     buggy.vx += steerDir * rate * dt;
-    buggy.vx = Math.max(-buggy.maxSpeed, Math.min(buggy.maxSpeed, buggy.vx));
+    buggy.vx = Math.max(-activeMaxSpeed, Math.min(activeMaxSpeed, buggy.vx));
   } else {
-    // Natural rolling friction when coasting
+    // Sand friction on ground, lighter drag in air
+    const drag = buggy.grounded ? buggy.sandFriction : buggy.airDrag;
     if (buggy.vx > 0) {
-      buggy.vx = Math.max(0, buggy.vx - buggy.friction * dt);
+      buggy.vx = Math.max(0, buggy.vx - drag * dt);
     } else if (buggy.vx < 0) {
-      buggy.vx = Math.min(0, buggy.vx + buggy.friction * dt);
+      buggy.vx = Math.min(0, buggy.vx + drag * dt);
     }
+  }
+
+  // Slope momentum: downhill accelerates, uphill resists
+  if (buggy.grounded) {
+    const slope = getTerrainSlope(buggy.x + buggy.width / 2);
+    buggy.vx += Math.sin(slope) * buggy.slopeGravity * dt;
   }
 
   buggy.x += buggy.vx * dt;
@@ -433,6 +458,28 @@ function drawBuggy() {
 }
 
 /**
+ * Render a minimal HUD for speed and controls.
+ */
+function drawHUD() {
+  const speedKmh = Math.round(Math.abs(buggy.vx) * 0.25);
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(30, 20, 12, 0.55)';
+  ctx.beginPath();
+  ctx.roundRect(16, 16, 220, 54, 8);
+  ctx.fill();
+
+  ctx.fillStyle = '#fff8e7';
+  ctx.font = 'bold 16px system-ui, sans-serif';
+  ctx.fillText(`Speed: ${speedKmh} km/h${keys.boost ? '  [BOOST]' : ''}`, 28, 39);
+
+  ctx.fillStyle = '#f2b880';
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.fillText('A/D: Steer  S: Brake  Space: Jump  Shift: Boost', 28, 58);
+  ctx.restore();
+}
+
+/**
  * Render the entire frame.
  */
 function render() {
@@ -443,6 +490,7 @@ function render() {
   drawDunes();
   drawGround();
   drawBuggy();
+  drawHUD();
 }
 
 /**
