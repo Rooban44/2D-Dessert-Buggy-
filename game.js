@@ -121,6 +121,8 @@ function getBuggyBounds() {
 // Simple scene state for the game loop
 const scene = {
   time: 0,
+  elapsedTime: 0,
+  distance: 0,
   score: 0,
   stabilityStreak: 0,
   clouds: [
@@ -209,6 +211,9 @@ let lastTimestamp = 0;
  */
 function update(dt) {
   scene.time += dt;
+  if (buggy.health > 0) {
+    scene.elapsedTime += dt;
+  }
 
   for (const cloud of scene.clouds) {
     cloud.x += cloud.speed * dt;
@@ -273,6 +278,7 @@ function updateBuggy(dt) {
   }
 
   buggy.x += buggy.vx * dt;
+  scene.distance += Math.abs(buggy.vx) * dt * 0.1;
 
   // Horizontal track boundary collision with bounce & streak penalty
   if (buggy.x < TRACK_LEFT) {
@@ -675,6 +681,13 @@ function drawBuggy() {
 /**
  * Render a minimal HUD for speed and controls.
  */
+function formatTime(seconds) {
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  const tenths = Math.floor((seconds % 1) * 10);
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+}
+
 function drawHUD() {
   const speedKmh = Math.round(Math.abs(buggy.vx) * 0.25);
   const centerX = buggy.x + buggy.width / 2;
@@ -682,11 +695,16 @@ function drawHUD() {
     ? getTerrainCondition(centerX)
     : { label: 'AIRBORNE', color: '#8ecae6', traction: 1.0 };
   const tractionPct = Math.round(terrain.traction * 100);
+  const hp = Math.round(buggy.health);
+  const hpRatio = buggy.health / buggy.maxHealth;
+  const dmgStatus = hp <= 0 ? 'WRECKED' : hp <= 30 ? 'CRITICAL' : hp <= 70 ? 'DAMAGED' : 'OK';
+  const hpColor = hpRatio > 0.5 ? '#7ae582' : hpRatio > 0.25 ? '#ffd166' : '#ff4d4d';
 
   ctx.save();
-  ctx.fillStyle = 'rgba(30, 20, 12, 0.6)';
+  // Left HUD: Speed, Terrain, Score, Damage Status
+  ctx.fillStyle = 'rgba(30, 20, 12, 0.65)';
   ctx.beginPath();
-  ctx.roundRect(16, 16, 320, 86, 8);
+  ctx.roundRect(16, 16, 330, 102, 8);
   ctx.fill();
 
   ctx.fillStyle = '#fff8e7';
@@ -697,16 +715,30 @@ function drawHUD() {
   ctx.font = 'bold 13px system-ui, sans-serif';
   ctx.fillText(`Terrain: ${terrain.label} (${tractionPct}%)   Score: ${Math.floor(scene.score)}`, 28, 58);
 
-  ctx.fillStyle = '#f2b880';
-  ctx.font = '11px system-ui, sans-serif';
-  ctx.fillText('A/D: Steer  S: Brake  Space: Jump  Shift: Boost  R: Recover', 28, 76);
+  ctx.fillStyle = hpColor;
+  ctx.font = 'bold 12px system-ui, sans-serif';
+  ctx.fillText(`Damage: ${dmgStatus} (${hp}%)`, 28, 76);
 
   // Health bar
-  const hpRatio = buggy.health / buggy.maxHealth;
   ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
   ctx.fillRect(28, 84, 240, 8);
-  ctx.fillStyle = hpRatio > 0.5 ? '#7ae582' : hpRatio > 0.25 ? '#ffd166' : '#ff4d4d';
+  ctx.fillStyle = hpColor;
   ctx.fillRect(28, 84, 240 * hpRatio, 8);
+
+  ctx.fillStyle = '#f2b880';
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.fillText('A/D: Steer  S: Brake  Space: Jump  Shift: Boost  R: Recover', 28, 108);
+
+  // Right HUD: Elapsed Time & Distance Travelled
+  ctx.fillStyle = 'rgba(30, 20, 12, 0.65)';
+  ctx.beginPath();
+  ctx.roundRect(GAME_WIDTH - 216, 16, 200, 56, 8);
+  ctx.fill();
+
+  ctx.fillStyle = '#fff8e7';
+  ctx.font = 'bold 14px system-ui, sans-serif';
+  ctx.fillText(`Time: ${formatTime(scene.elapsedTime)}`, GAME_WIDTH - 202, 38);
+  ctx.fillText(`Distance: ${Math.floor(scene.distance)} m`, GAME_WIDTH - 202, 58);
 
   if (buggy.health <= 0) {
     ctx.fillStyle = '#ff4d4d';
