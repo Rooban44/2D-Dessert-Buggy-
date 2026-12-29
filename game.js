@@ -125,6 +125,8 @@ const scene = {
   distance: 0,
   score: 0,
   stabilityStreak: 0,
+  lap: 1,
+  checkpointsReached: 0,
   clouds: [
     { x: 120, y: 85, scale: 1.0, speed: 12 },
     { x: 460, y: 60, scale: 0.75, speed: 8 },
@@ -136,6 +138,13 @@ const scene = {
 const UNSTABLE_ZONES = [
   { start: 260, end: 390 },
   { start: 590, end: 720 }
+];
+
+// Race checkpoints along the desert track
+const CHECKPOINTS = [
+  { x: 320, label: 'CP 1', reached: false },
+  { x: 640, label: 'CP 2', reached: false },
+  { x: 900, label: 'FINISH', reached: false }
 ];
 
 // Collidable dune obstacles and environmental objects
@@ -380,6 +389,22 @@ function updateBuggy(dt) {
   // Rotate wheels based on horizontal motion
   buggy.wheelAngle += (buggy.vx * dt) / 14;
 
+  // Check checkpoint progression
+  for (const cp of CHECKPOINTS) {
+    if (!cp.reached && Math.abs(centerX - cp.x) < 26) {
+      cp.reached = true;
+      scene.checkpointsReached += 1;
+      const controlBonus = scene.stabilityStreak > 1.0 && buggy.recovering <= 0 ? 50 : 0;
+      scene.score += 50 + controlBonus;
+      if (scene.checkpointsReached >= CHECKPOINTS.length) {
+        scene.lap += 1;
+        scene.checkpointsReached = 0;
+        CHECKPOINTS.forEach((c) => { c.reached = false; });
+      }
+      break;
+    }
+  }
+
   // Check collisions with dune obstacles & environmental objects
   if (buggy.hitTimer <= 0) {
     const buggyBox = getBuggyBounds();
@@ -575,6 +600,28 @@ function drawRock(x, y, width, height) {
 /**
  * Render collidable dune obstacles and track boundary posts.
  */
+function drawCheckpoints() {
+  for (const cp of CHECKPOINTS) {
+    const y = getTerrainY(cp.x);
+    ctx.save();
+    ctx.fillStyle = '#3b2c1a';
+    ctx.fillRect(cp.x - 2, y - 58, 4, 58);
+
+    ctx.fillStyle = cp.reached ? '#7ae582' : '#ffd166';
+    ctx.beginPath();
+    ctx.moveTo(cp.x + 2, y - 58);
+    ctx.lineTo(cp.x + 24, y - 48);
+    ctx.lineTo(cp.x + 2, y - 38);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#fff8e7';
+    ctx.font = 'bold 10px system-ui, sans-serif';
+    ctx.fillText(cp.label, cp.x - 12, y - 64);
+    ctx.restore();
+  }
+}
+
 function drawObstacles() {
   for (const obs of OBSTACLES) {
     const y = getTerrainY(obs.x) + 4;
@@ -732,13 +779,15 @@ function drawHUD() {
   // Right HUD: Elapsed Time & Distance Travelled
   ctx.fillStyle = 'rgba(30, 20, 12, 0.65)';
   ctx.beginPath();
-  ctx.roundRect(GAME_WIDTH - 216, 16, 200, 56, 8);
+  ctx.roundRect(GAME_WIDTH - 216, 16, 200, 78, 8);
   ctx.fill();
 
   ctx.fillStyle = '#fff8e7';
   ctx.font = 'bold 14px system-ui, sans-serif';
   ctx.fillText(`Time: ${formatTime(scene.elapsedTime)}`, GAME_WIDTH - 202, 38);
   ctx.fillText(`Distance: ${Math.floor(scene.distance)} m`, GAME_WIDTH - 202, 58);
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText(`Lap ${scene.lap}  CP: ${scene.checkpointsReached}/${CHECKPOINTS.length}`, GAME_WIDTH - 202, 78);
 
   if (buggy.health <= 0) {
     ctx.fillStyle = '#ff4d4d';
@@ -758,6 +807,7 @@ function render() {
   drawClouds();
   drawDunes();
   drawGround();
+  drawCheckpoints();
   drawObstacles();
   drawBuggy();
   drawHUD();
