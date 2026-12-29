@@ -28,6 +28,16 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') {
     keys.boost = true;
   }
+  if (e.code === 'KeyR') {
+    buggy.angle = getTerrainSlope(buggy.x + buggy.width / 2);
+    buggy.vx = 0;
+    buggy.vy = 0;
+    buggy.recovering = 0;
+    if (buggy.health <= 0) {
+      buggy.health = buggy.maxHealth;
+      scene.stabilityStreak = 0;
+    }
+  }
   if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
     keys.jump = true;
   }
@@ -68,7 +78,10 @@ const buggy = {
   facing: 1,
   angle: 0,
   wheelAngle: 0,
-  hitTimer: 0
+  hitTimer: 0,
+  health: 100,
+  maxHealth: 100,
+  recovering: 0
 };
 
 /**
@@ -223,7 +236,8 @@ function updateBuggy(dt) {
 
   const activeMaxSpeed = (keys.boost ? buggy.boostMaxSpeed : buggy.maxSpeed) * terrain.speedMult;
   const baseAccel = (keys.boost ? buggy.boostAccel : buggy.accel) * terrain.accelMult;
-  const controlFactor = buggy.grounded ? terrain.traction : buggy.airControl;
+  const recoveryFactor = buggy.recovering > 0 ? 0.35 : 1;
+  const controlFactor = (buggy.grounded ? terrain.traction : buggy.airControl) * recoveryFactor;
 
   if (keys.brake && buggy.grounded) {
     // Active braking toward a stop
@@ -282,6 +296,15 @@ function updateBuggy(dt) {
   if (buggy.hitTimer > 0) {
     buggy.hitTimer = Math.max(0, buggy.hitTimer - dt);
   }
+  if (buggy.recovering > 0) {
+    buggy.recovering = Math.max(0, buggy.recovering - dt);
+  }
+
+  // Wrecked state: stop driving until player presses R to recover
+  if (buggy.health <= 0) {
+    buggy.vx *= 0.9;
+    return;
+  }
 
   // Auto-launch off elevated dune crests at high speed
   const prevGrounded = buggy.grounded;
@@ -332,6 +355,11 @@ function updateBuggy(dt) {
     buggy.angle = Math.max(-0.6, Math.min(0.6, buggy.angle));
   }
 
+  // Passive recovery when driving smoothly on stable sand
+  if (buggy.grounded && terrain.label === 'STABLE' && buggy.hitTimer <= 0 && buggy.recovering <= 0 && buggy.health < buggy.maxHealth) {
+    buggy.health = Math.min(buggy.maxHealth, buggy.health + 4 * dt);
+  }
+
   // Reward maintaining control on stable driving lines
   if (buggy.grounded && Math.abs(buggy.vx) > 60) {
     if (terrain.label !== 'LOOSE') {
@@ -364,6 +392,8 @@ function updateBuggy(dt) {
         buggy.hitTimer = 0.75;
         scene.stabilityStreak = 0;
         scene.score = Math.max(0, scene.score - 25);
+        buggy.health = Math.max(0, buggy.health - 20);
+        buggy.recovering = 0.4;
         break;
       }
     }
@@ -656,7 +686,7 @@ function drawHUD() {
   ctx.save();
   ctx.fillStyle = 'rgba(30, 20, 12, 0.6)';
   ctx.beginPath();
-  ctx.roundRect(16, 16, 290, 74, 8);
+  ctx.roundRect(16, 16, 320, 86, 8);
   ctx.fill();
 
   ctx.fillStyle = '#fff8e7';
@@ -669,7 +699,20 @@ function drawHUD() {
 
   ctx.fillStyle = '#f2b880';
   ctx.font = '11px system-ui, sans-serif';
-  ctx.fillText('A/D: Steer  S: Brake  Space: Jump  Shift: Boost', 28, 76);
+  ctx.fillText('A/D: Steer  S: Brake  Space: Jump  Shift: Boost  R: Recover', 28, 76);
+
+  // Health bar
+  const hpRatio = buggy.health / buggy.maxHealth;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.fillRect(28, 84, 240, 8);
+  ctx.fillStyle = hpRatio > 0.5 ? '#7ae582' : hpRatio > 0.25 ? '#ffd166' : '#ff4d4d';
+  ctx.fillRect(28, 84, 240 * hpRatio, 8);
+
+  if (buggy.health <= 0) {
+    ctx.fillStyle = '#ff4d4d';
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.fillText('BUGGY WRECKED - Press R to Recover', GAME_WIDTH / 2 - 175, 130);
+  }
   ctx.restore();
 }
 
