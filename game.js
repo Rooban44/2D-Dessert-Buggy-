@@ -32,19 +32,37 @@ window.addEventListener('keydown', (e) => {
     scene.level = scene.level === 1 ? 2 : 1;
     resetRace();
   }
+  if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (gameState === 'PLAYING') gameState = 'PAUSED';
+    else if (gameState === 'PAUSED') gameState = 'PLAYING';
+  }
+  if (e.code === 'KeyM' && (gameState === 'PAUSED' || gameState === 'WIN' || gameState === 'LOSE')) {
+    gameState = 'MENU';
+  }
   if (e.code === 'Digit1') {
     scene.level = 1;
     resetRace();
+    gameState = 'PLAYING';
   }
   if (e.code === 'Digit2') {
     scene.level = 2;
     resetRace();
+    gameState = 'PLAYING';
   }
-  if (e.code === 'KeyR') {
-    if (scene.completed) {
+  if (e.code === 'Enter') {
+    if (gameState === 'MENU') {
       resetRace();
-      return;
+      gameState = 'PLAYING';
+    } else if (gameState === 'WIN') {
+      scene.level = scene.level === 1 ? 2 : 1;
+      resetRace();
+      gameState = 'PLAYING';
     }
+  }
+  if (e.code === 'KeyR' && gameState !== 'MENU') {
+    resetRace();
+    gameState = 'PLAYING';
+  }
     buggy.angle = getTerrainSlope(buggy.x + buggy.width / 2);
     buggy.vx = 0;
     buggy.vy = 0;
@@ -195,6 +213,9 @@ function drawTutorial() {
   ctx.fillText(text, GAME_WIDTH / 2, 42);
   ctx.restore();
 }
+
+// Unified game state: 'MENU' | 'PLAYING' | 'PAUSED' | 'WIN' | 'LOSE'
+let gameState = 'MENU';
 
 const scene = {
   time: 0,
@@ -372,9 +393,6 @@ let lastTimestamp = 0;
  */
 function update(dt) {
   scene.time += dt;
-  if (buggy.health > 0 && !scene.completed) {
-    scene.elapsedTime += dt;
-  }
 
   for (const cloud of scene.clouds) {
     cloud.x += cloud.speed * dt;
@@ -383,9 +401,19 @@ function update(dt) {
     }
   }
 
+  if (gameState !== 'PLAYING') return;
+
+  if (buggy.health > 0 && !scene.completed) {
+    scene.elapsedTime += dt;
+  }
+
   updateBuggy(dt);
   updateMovingHazards(dt);
   updateTutorial(dt);
+
+  if (buggy.health <= 0 || (scene.level === 2 && buggy.fuel <= 0 && Math.abs(buggy.vx) < 8)) {
+    gameState = 'LOSE';
+  }
 }
 
 /**
@@ -571,6 +599,7 @@ function updateBuggy(dt) {
       scene.score += 50 + controlBonus;
       if (scene.checkpointsReached >= CHECKPOINTS.length) {
         scene.completed = true;
+        gameState = 'WIN';
         if (scene.collisions === 0) {
           scene.score += 150;
         }
@@ -978,6 +1007,82 @@ function resetRace() {
   SWITCHES.forEach((s) => { s.active = false; });
 }
 
+function drawMenuScreen() {
+  ctx.save();
+  ctx.fillStyle = 'rgba(20, 14, 8, 0.8)';
+  ctx.beginPath();
+  ctx.roundRect(GAME_WIDTH / 2 - 220, 130, 440, 250, 12);
+  ctx.fill();
+  ctx.strokeStyle = '#ffd166';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd166';
+  ctx.font = 'bold 28px system-ui, sans-serif';
+  ctx.fillText('DESERT BUGGY RACER', GAME_WIDTH / 2, 180);
+
+  ctx.fillStyle = '#fff8e7';
+  ctx.font = 'bold 16px system-ui, sans-serif';
+  ctx.fillText('Press 1: Level 1 (Driving Tutorial)', GAME_WIDTH / 2, 230);
+  ctx.fillText('Press 2: Level 2 (Advanced Dunes)', GAME_WIDTH / 2, 262);
+
+  ctx.fillStyle = '#7ae582';
+  ctx.font = 'bold 15px system-ui, sans-serif';
+  ctx.fillText(`Press Enter to Start Level ${scene.level}`, GAME_WIDTH / 2, 312);
+
+  ctx.fillStyle = '#f2b880';
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.fillText('Controls: A/D Steer | S Brake | Space Jump | Shift Boost | P Pause', GAME_WIDTH / 2, 352);
+  ctx.restore();
+}
+
+function drawPauseScreen() {
+  ctx.save();
+  ctx.fillStyle = 'rgba(20, 14, 8, 0.78)';
+  ctx.beginPath();
+  ctx.roundRect(GAME_WIDTH / 2 - 170, 175, 340, 165, 12);
+  ctx.fill();
+  ctx.strokeStyle = '#ffd166';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd166';
+  ctx.font = 'bold 24px system-ui, sans-serif';
+  ctx.fillText('PAUSED', GAME_WIDTH / 2, 220);
+
+  ctx.fillStyle = '#fff8e7';
+  ctx.font = '15px system-ui, sans-serif';
+  ctx.fillText('P / Esc: Resume', GAME_WIDTH / 2, 258);
+  ctx.fillText('R: Restart Level', GAME_WIDTH / 2, 286);
+  ctx.fillText('M: Main Menu', GAME_WIDTH / 2, 314);
+  ctx.restore();
+}
+
+function drawLoseScreen() {
+  ctx.save();
+  ctx.fillStyle = 'rgba(20, 14, 8, 0.84)';
+  ctx.beginPath();
+  ctx.roundRect(GAME_WIDTH / 2 - 190, 165, 380, 185, 12);
+  ctx.fill();
+  ctx.strokeStyle = '#ff4d4d';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ff4d4d';
+  ctx.font = 'bold 26px system-ui, sans-serif';
+  ctx.fillText(buggy.health <= 0 ? 'BUGGY WRECKED!' : 'OUT OF FUEL!', GAME_WIDTH / 2, 212);
+
+  ctx.fillStyle = '#fff8e7';
+  ctx.font = '15px system-ui, sans-serif';
+  ctx.fillText(`Score: ${Math.floor(scene.score)}   Distance: ${Math.floor(scene.distance)} m`, GAME_WIDTH / 2, 252);
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText('Press R to Restart  |  Press M for Main Menu', GAME_WIDTH / 2, 302);
+  ctx.restore();
+}
+
 function drawCompletionScreen() {
   const accuracy = scene.totalDriveTime > 0
     ? Math.round((scene.stableTime / scene.totalDriveTime) * 100)
@@ -1108,11 +1213,14 @@ function render() {
   drawObstacles();
   drawMovingHazards();
   drawBuggy();
-  drawHUD();
-  drawTutorial();
-  if (scene.completed) {
-    drawCompletionScreen();
+  if (gameState === 'PLAYING' || gameState === 'PAUSED') {
+    drawHUD();
+    drawTutorial();
   }
+  if (gameState === 'MENU') drawMenuScreen();
+  else if (gameState === 'PAUSED') drawPauseScreen();
+  else if (gameState === 'WIN') drawCompletionScreen();
+  else if (gameState === 'LOSE') drawLoseScreen();
 }
 
 /**
