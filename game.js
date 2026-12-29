@@ -28,7 +28,14 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') {
     keys.boost = true;
   }
+  if (e.code === 'Enter' && scene.completed) {
+    resetRace();
+  }
   if (e.code === 'KeyR') {
+    if (scene.completed) {
+      resetRace();
+      return;
+    }
     buggy.angle = getTerrainSlope(buggy.x + buggy.width / 2);
     buggy.vx = 0;
     buggy.vy = 0;
@@ -90,8 +97,9 @@ const buggy = {
  * @returns {number}
  */
 function getTerrainY(x) {
-  const dune1 = Math.sin(x * 0.0085) * 26;
-  const dune2 = Math.sin(x * 0.021 + 1.2) * 12;
+  const difficulty = 0.75 + (x / GAME_WIDTH) * 0.65;
+  const dune1 = Math.sin(x * 0.0085) * 24 * difficulty;
+  const dune2 = Math.sin(x * 0.022 + 1.2) * 11 * difficulty;
   return GROUND_Y - 12 + dune1 + dune2;
 }
 
@@ -183,6 +191,10 @@ const scene = {
   stabilityStreak: 0,
   lap: 1,
   checkpointsReached: 0,
+  collisions: 0,
+  stableTime: 0,
+  totalDriveTime: 0,
+  completed: false,
   clouds: [
     { x: 120, y: 85, scale: 1.0, speed: 12 },
     { x: 460, y: 60, scale: 0.75, speed: 8 },
@@ -276,7 +288,7 @@ let lastTimestamp = 0;
  */
 function update(dt) {
   scene.time += dt;
-  if (buggy.health > 0) {
+  if (buggy.health > 0 && !scene.completed) {
     scene.elapsedTime += dt;
   }
 
@@ -372,8 +384,8 @@ function updateBuggy(dt) {
     buggy.recovering = Math.max(0, buggy.recovering - dt);
   }
 
-  // Wrecked state: stop driving until player presses R to recover
-  if (buggy.health <= 0) {
+  // Pause driving when wrecked or level completed
+  if (buggy.health <= 0 || scene.completed) {
     buggy.vx *= 0.9;
     return;
   }
@@ -434,7 +446,9 @@ function updateBuggy(dt) {
 
   // Reward maintaining control on stable driving lines
   if (buggy.grounded && Math.abs(buggy.vx) > 60) {
+    scene.totalDriveTime += dt;
     if (terrain.label !== 'LOOSE') {
+      scene.stableTime += dt;
       scene.stabilityStreak += dt;
       const multiplier = 1 + Math.min(3, Math.floor(scene.stabilityStreak / 2));
       scene.score += 15 * multiplier * dt;
@@ -454,9 +468,10 @@ function updateBuggy(dt) {
       const controlBonus = scene.stabilityStreak > 1.0 && buggy.recovering <= 0 ? 50 : 0;
       scene.score += 50 + controlBonus;
       if (scene.checkpointsReached >= CHECKPOINTS.length) {
-        scene.lap += 1;
-        scene.checkpointsReached = 0;
-        CHECKPOINTS.forEach((c) => { c.reached = false; });
+        scene.completed = true;
+        if (scene.collisions === 0) {
+          scene.score += 150;
+        }
       }
       break;
     }
@@ -481,6 +496,7 @@ function updateBuggy(dt) {
         scene.stabilityStreak = 0;
         scene.score = Math.max(0, scene.score - 25);
         buggy.health = Math.max(0, buggy.health - 20);
+        scene.collisions += 1;
         buggy.recovering = 0.4;
         break;
       }
@@ -792,6 +808,63 @@ function formatTime(seconds) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
 }
 
+function resetRace() {
+  buggy.x = 140;
+  buggy.y = getTerrainY(140) - buggy.height;
+  buggy.vx = 0;
+  buggy.vy = 0;
+  buggy.angle = 0;
+  buggy.health = buggy.maxHealth;
+  buggy.hitTimer = 0;
+  buggy.recovering = 0;
+  scene.elapsedTime = 0;
+  scene.distance = 0;
+  scene.score = 0;
+  scene.stabilityStreak = 0;
+  scene.collisions = 0;
+  scene.stableTime = 0;
+  scene.totalDriveTime = 0;
+  scene.checkpointsReached = 0;
+  scene.completed = false;
+  CHECKPOINTS.forEach((c) => { c.reached = false; });
+}
+
+function drawCompletionScreen() {
+  const accuracy = scene.totalDriveTime > 0
+    ? Math.round((scene.stableTime / scene.totalDriveTime) * 100)
+    : 100;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(20, 14, 8, 0.82)';
+  ctx.beginPath();
+  ctx.roundRect(GAME_WIDTH / 2 - 210, 140, 420, 230, 12);
+  ctx.fill();
+
+  ctx.strokeStyle = '#ffd166';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#7ae582';
+  ctx.font = 'bold 26px system-ui, sans-serif';
+  ctx.fillText('LEVEL COMPLETE!', GAME_WIDTH / 2, 185);
+
+  ctx.fillStyle = '#fff8e7';
+  ctx.font = 'bold 16px system-ui, sans-serif';
+  ctx.fillText(`Completion Time: ${formatTime(scene.elapsedTime)}`, GAME_WIDTH / 2, 225);
+  ctx.fillText(`Driving Accuracy: ${accuracy}%`, GAME_WIDTH / 2, 253);
+  ctx.fillText(`Collisions: ${scene.collisions}`, GAME_WIDTH / 2, 281);
+
+  ctx.fillStyle = '#ffd166';
+  ctx.font = 'bold 18px system-ui, sans-serif';
+  ctx.fillText(`Final Score: ${Math.floor(scene.score)}`, GAME_WIDTH / 2, 315);
+
+  ctx.fillStyle = '#f2b880';
+  ctx.font = '13px system-ui, sans-serif';
+  ctx.fillText('Press Enter or R to Play Again', GAME_WIDTH / 2, 348);
+  ctx.restore();
+}
+
 function drawHUD() {
   const speedKmh = Math.round(Math.abs(buggy.vx) * 0.25);
   const centerX = buggy.x + buggy.width / 2;
@@ -869,6 +942,9 @@ function render() {
   drawBuggy();
   drawHUD();
   drawTutorial();
+  if (scene.completed) {
+    drawCompletionScreen();
+  }
 }
 
 /**
