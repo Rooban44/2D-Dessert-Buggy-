@@ -5,6 +5,8 @@ const ctx = canvas.getContext('2d');
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
 const GROUND_Y = 420;
+const TRACK_LEFT = 16;
+const TRACK_RIGHT = GAME_WIDTH - 16;
 const GRAVITY = 1400;
 
 canvas.width = GAME_WIDTH;
@@ -51,8 +53,31 @@ const buggy = {
   jumpForce: -540,
   grounded: true,
   facing: 1,
+  angle: 0,
   wheelAngle: 0
 };
+
+/**
+ * Compute the desert track surface Y coordinate at a given X.
+ * @param {number} x
+ * @returns {number}
+ */
+function getTerrainY(x) {
+  const dune1 = Math.sin(x * 0.0085) * 26;
+  const dune2 = Math.sin(x * 0.021 + 1.2) * 12;
+  return GROUND_Y - 12 + dune1 + dune2;
+}
+
+/**
+ * Compute the terrain slope angle (radians) at a given X.
+ * @param {number} x
+ * @returns {number}
+ */
+function getTerrainSlope(x) {
+  const dx = 2;
+  const dy = getTerrainY(x + dx) - getTerrainY(x - dx);
+  return Math.atan2(dy, dx * 2);
+}
 
 /**
  * Returns the buggy's axis-aligned collision bounding box.
@@ -129,12 +154,12 @@ function updateBuggy(dt) {
 
   buggy.x += buggy.vx * dt;
 
-  // Horizontal canvas boundary collision
-  if (buggy.x < 0) {
-    buggy.x = 0;
+  // Horizontal track boundary collision
+  if (buggy.x < TRACK_LEFT) {
+    buggy.x = TRACK_LEFT;
     buggy.vx = 0;
-  } else if (buggy.x + buggy.width > GAME_WIDTH) {
-    buggy.x = GAME_WIDTH - buggy.width;
+  } else if (buggy.x + buggy.width > TRACK_RIGHT) {
+    buggy.x = TRACK_RIGHT - buggy.width;
     buggy.vx = 0;
   }
 
@@ -144,15 +169,20 @@ function updateBuggy(dt) {
     buggy.grounded = false;
   }
 
-  // Vertical gravity & ground collision
+  // Vertical gravity & terrain slope collision
   buggy.vy += GRAVITY * dt;
   buggy.y += buggy.vy * dt;
 
-  const groundTop = GROUND_Y - buggy.height;
+  const centerX = buggy.x + buggy.width / 2;
+  const groundTop = getTerrainY(centerX) - buggy.height;
   if (buggy.y >= groundTop) {
     buggy.y = groundTop;
     buggy.vy = 0;
     buggy.grounded = true;
+    buggy.angle = getTerrainSlope(centerX);
+  } else {
+    buggy.grounded = false;
+    buggy.angle *= 0.92;
   }
 
   // Rotate wheels based on horizontal motion
@@ -264,23 +294,55 @@ function drawCactus(x, y, scale = 1) {
 }
 
 /**
- * Render foreground desert ground and props.
+ * Render a track boundary marker post at the given X.
+ */
+function drawBoundaryPost(x) {
+  const y = getTerrainY(x);
+  ctx.fillStyle = '#5c3a21';
+  ctx.fillRect(x - 3, y - 46, 6, 46);
+
+  // Red-and-white racing boundary flag
+  ctx.fillStyle = '#d64527';
+  ctx.fillRect(x + 3, y - 46, 14, 10);
+  ctx.fillStyle = '#fff8e7';
+  ctx.fillRect(x + 3, y - 36, 14, 8);
+}
+
+/**
+ * Render foreground desert racing track, slopes, and boundaries.
  */
 function drawGround() {
-  const groundGradient = ctx.createLinearGradient(0, GROUND_Y, 0, GAME_HEIGHT);
+  // Base sand fill following the terrain profile
+  const groundGradient = ctx.createLinearGradient(0, GROUND_Y - 40, 0, GAME_HEIGHT);
   groundGradient.addColorStop(0, '#e6a868');
   groundGradient.addColorStop(1, '#c97b42');
 
   ctx.fillStyle = groundGradient;
-  ctx.fillRect(0, GROUND_Y, GAME_WIDTH, GAME_HEIGHT - GROUND_Y);
+  ctx.beginPath();
+  ctx.moveTo(0, GAME_HEIGHT);
+  for (let x = 0; x <= GAME_WIDTH; x += 8) {
+    ctx.lineTo(x, getTerrainY(x));
+  }
+  ctx.lineTo(GAME_WIDTH, GAME_HEIGHT);
+  ctx.closePath();
+  ctx.fill();
 
-  // Subtle horizon line
-  ctx.fillStyle = '#b96e39';
-  ctx.fillRect(0, GROUND_Y, GAME_WIDTH, 3);
+  // Packed sand racing surface strip
+  ctx.strokeStyle = '#b96e39';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  for (let x = 0; x <= GAME_WIDTH; x += 8) {
+    const y = getTerrainY(x);
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
 
-  // Desert props
-  drawCactus(150, GROUND_Y + 8, 1.0);
-  drawCactus(815, GROUND_Y + 12, 0.85);
+  // Desert props & track boundary posts
+  drawCactus(150, getTerrainY(150) + 6, 1.0);
+  drawCactus(815, getTerrainY(815) + 6, 0.85);
+  drawBoundaryPost(TRACK_LEFT);
+  drawBoundaryPost(TRACK_RIGHT);
 }
 
 /**
@@ -321,13 +383,14 @@ function drawWheel(cx, cy, radius, angle) {
  * Render the player-controlled desert buggy.
  */
 function drawBuggy() {
-  const { x, y, width, height, wheelAngle, facing } = buggy;
+  const { x, y, width, height, wheelAngle, facing, angle } = buggy;
   const bounce = buggy.grounded && Math.abs(buggy.vx) > 5 ? Math.sin(scene.time * 24) * 1.5 : 0;
 
   ctx.save();
-  ctx.translate(x + width / 2, y + bounce);
+  ctx.translate(x + width / 2, y + height / 2 + bounce);
+  ctx.rotate(angle);
   ctx.scale(facing, 1);
-  ctx.translate(-width / 2, 0);
+  ctx.translate(-width / 2, -height / 2);
 
   // Main chassis body
   ctx.fillStyle = '#d64527';
