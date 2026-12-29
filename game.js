@@ -67,7 +67,8 @@ const buggy = {
   grounded: true,
   facing: 1,
   angle: 0,
-  wheelAngle: 0
+  wheelAngle: 0,
+  hitTimer: 0
 };
 
 /**
@@ -121,6 +122,26 @@ const UNSTABLE_ZONES = [
   { start: 260, end: 390 },
   { start: 590, end: 720 }
 ];
+
+// Collidable dune obstacles and environmental objects
+const OBSTACLES = [
+  { type: 'cactus', x: 150, width: 28, height: 56 },
+  { type: 'rock', x: 455, width: 38, height: 24 },
+  { type: 'rock', x: 755, width: 34, height: 22 },
+  { type: 'cactus', x: 835, width: 26, height: 50 }
+];
+
+/**
+ * Axis-aligned bounding box overlap check.
+ */
+function rectsOverlap(a, b) {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  );
+}
 
 /**
  * Check if a given X position is on an unstable loose-sand patch.
@@ -200,13 +221,27 @@ function updateBuggy(dt) {
 
   buggy.x += buggy.vx * dt;
 
-  // Horizontal track boundary collision
+  // Horizontal track boundary collision with bounce & streak penalty
   if (buggy.x < TRACK_LEFT) {
     buggy.x = TRACK_LEFT;
-    buggy.vx = 0;
+    if (Math.abs(buggy.vx) > 40) {
+      buggy.vx = Math.abs(buggy.vx) * 0.35;
+      scene.stabilityStreak = 0;
+    } else {
+      buggy.vx = 0;
+    }
   } else if (buggy.x + buggy.width > TRACK_RIGHT) {
     buggy.x = TRACK_RIGHT - buggy.width;
-    buggy.vx = 0;
+    if (Math.abs(buggy.vx) > 40) {
+      buggy.vx = -Math.abs(buggy.vx) * 0.35;
+      scene.stabilityStreak = 0;
+    } else {
+      buggy.vx = 0;
+    }
+  }
+
+  if (buggy.hitTimer > 0) {
+    buggy.hitTimer = Math.max(0, buggy.hitTimer - dt);
   }
 
   // Jump when grounded
@@ -244,6 +279,29 @@ function updateBuggy(dt) {
 
   // Rotate wheels based on horizontal motion
   buggy.wheelAngle += (buggy.vx * dt) / 14;
+
+  // Check collisions with dune obstacles & environmental objects
+  if (buggy.hitTimer <= 0) {
+    const buggyBox = getBuggyBounds();
+    for (const obs of OBSTACLES) {
+      const groundY = getTerrainY(obs.x);
+      const obsBox = {
+        x: obs.x - obs.width / 2,
+        y: groundY - obs.height,
+        width: obs.width,
+        height: obs.height
+      };
+      if (rectsOverlap(buggyBox, obsBox)) {
+        buggy.vx = -buggy.vx * 0.45;
+        buggy.vy = -180;
+        buggy.grounded = false;
+        buggy.hitTimer = 0.75;
+        scene.stabilityStreak = 0;
+        scene.score = Math.max(0, scene.score - 25);
+        break;
+      }
+    }
+  }
 }
 
 /**
@@ -395,9 +453,35 @@ function drawGround() {
     ctx.stroke();
   }
 
-  // Desert props & track boundary posts
-  drawCactus(150, getTerrainY(150) + 6, 1.0);
-  drawCactus(815, getTerrainY(815) + 6, 0.85);
+/**
+ * Render a stylized desert rock obstacle.
+ */
+function drawRock(x, y, width, height) {
+  ctx.save();
+  ctx.fillStyle = '#7f5539';
+  ctx.beginPath();
+  ctx.moveTo(x - width / 2, y);
+  ctx.lineTo(x - width * 0.35, y - height * 0.85);
+  ctx.lineTo(x + width * 0.1, y - height);
+  ctx.lineTo(x + width * 0.45, y - height * 0.6);
+  ctx.lineTo(x + width / 2, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Render collidable dune obstacles and track boundary posts.
+ */
+function drawObstacles() {
+  for (const obs of OBSTACLES) {
+    const y = getTerrainY(obs.x) + 4;
+    if (obs.type === 'cactus') {
+      drawCactus(obs.x, y, obs.height / 64);
+    } else if (obs.type === 'rock') {
+      drawRock(obs.x, y, obs.width, obs.height);
+    }
+  }
   drawBoundaryPost(TRACK_LEFT);
   drawBoundaryPost(TRACK_RIGHT);
 }
@@ -440,7 +524,10 @@ function drawWheel(cx, cy, radius, angle) {
  * Render the player-controlled desert buggy.
  */
 function drawBuggy() {
-  const { x, y, width, height, wheelAngle, facing, angle } = buggy;
+  const { x, y, width, height, wheelAngle, facing, angle, hitTimer } = buggy;
+  if (hitTimer > 0 && Math.floor(hitTimer * 16) % 2 === 0) {
+    return;
+  }
   const bounce = buggy.grounded && Math.abs(buggy.vx) > 5 ? Math.sin(scene.time * 24) * 1.5 : 0;
 
   ctx.save();
@@ -529,6 +616,7 @@ function render() {
   drawClouds();
   drawDunes();
   drawGround();
+  drawObstacles();
   drawBuggy();
   drawHUD();
 }
