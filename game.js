@@ -107,12 +107,29 @@ function getBuggyBounds() {
 // Simple scene state for the game loop
 const scene = {
   time: 0,
+  score: 0,
+  stabilityStreak: 0,
   clouds: [
     { x: 120, y: 85, scale: 1.0, speed: 12 },
     { x: 460, y: 60, scale: 0.75, speed: 8 },
     { x: 780, y: 105, scale: 1.15, speed: 15 }
   ]
 };
+
+// Unstable loose-sand zones across the dunes
+const UNSTABLE_ZONES = [
+  { start: 260, end: 390 },
+  { start: 590, end: 720 }
+];
+
+/**
+ * Check if a given X position is on an unstable loose-sand patch.
+ * @param {number} x
+ * @returns {boolean}
+ */
+function isUnstableZone(x) {
+  return UNSTABLE_ZONES.some((z) => x >= z.start && x <= z.end);
+}
 
 let lastTimestamp = 0;
 
@@ -142,8 +159,10 @@ function updateBuggy(dt) {
   if (keys.left) steerDir -= 1;
   if (keys.right) steerDir += 1;
 
-  const activeMaxSpeed = keys.boost ? buggy.boostMaxSpeed : buggy.maxSpeed;
-  const baseAccel = keys.boost ? buggy.boostAccel : buggy.accel;
+  const centerX = buggy.x + buggy.width / 2;
+  const onUnstable = buggy.grounded && isUnstableZone(centerX);
+  const activeMaxSpeed = (keys.boost ? buggy.boostMaxSpeed : buggy.maxSpeed) * (onUnstable ? 0.72 : 1);
+  const baseAccel = (keys.boost ? buggy.boostAccel : buggy.accel) * (onUnstable ? 0.75 : 1);
   const controlFactor = buggy.grounded ? 1 : buggy.airControl;
 
   if (keys.brake && buggy.grounded) {
@@ -162,8 +181,10 @@ function updateBuggy(dt) {
     buggy.vx += steerDir * rate * dt;
     buggy.vx = Math.max(-activeMaxSpeed, Math.min(activeMaxSpeed, buggy.vx));
   } else {
-    // Sand friction on ground, lighter drag in air
-    const drag = buggy.grounded ? buggy.sandFriction : buggy.airDrag;
+    // Sand friction on ground (heavier in unstable loose sand), lighter drag in air
+    const drag = buggy.grounded
+      ? buggy.sandFriction * (onUnstable ? 1.85 : 1)
+      : buggy.airDrag;
     if (buggy.vx > 0) {
       buggy.vx = Math.max(0, buggy.vx - drag * dt);
     } else if (buggy.vx < 0) {
@@ -208,6 +229,17 @@ function updateBuggy(dt) {
   } else {
     buggy.grounded = false;
     buggy.angle *= 0.92;
+  }
+
+  // Reward maintaining control on stable driving lines
+  if (buggy.grounded && Math.abs(buggy.vx) > 60) {
+    if (!onUnstable) {
+      scene.stabilityStreak += dt;
+      const multiplier = 1 + Math.min(3, Math.floor(scene.stabilityStreak / 2));
+      scene.score += 15 * multiplier * dt;
+    } else {
+      scene.stabilityStreak = 0;
+    }
   }
 
   // Rotate wheels based on horizontal motion
@@ -352,16 +384,16 @@ function drawGround() {
   ctx.closePath();
   ctx.fill();
 
-  // Packed sand racing surface strip
-  ctx.strokeStyle = '#b96e39';
+  // Packed sand racing surface strip (stable vs unstable segments)
   ctx.lineWidth = 6;
-  ctx.beginPath();
-  for (let x = 0; x <= GAME_WIDTH; x += 8) {
-    const y = getTerrainY(x);
-    if (x === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+  for (let x = 0; x < GAME_WIDTH; x += 8) {
+    const xNext = Math.min(GAME_WIDTH, x + 8);
+    ctx.strokeStyle = isUnstableZone(x + 4) ? '#d95d39' : '#3a6b4c';
+    ctx.beginPath();
+    ctx.moveTo(x, getTerrainY(x));
+    ctx.lineTo(xNext, getTerrainY(xNext));
+    ctx.stroke();
   }
-  ctx.stroke();
 
   // Desert props & track boundary posts
   drawCactus(150, getTerrainY(150) + 6, 1.0);
@@ -462,20 +494,28 @@ function drawBuggy() {
  */
 function drawHUD() {
   const speedKmh = Math.round(Math.abs(buggy.vx) * 0.25);
+  const centerX = buggy.x + buggy.width / 2;
+  const onUnstable = buggy.grounded && isUnstableZone(centerX);
+  const lineLabel = !buggy.grounded ? 'AIRBORNE' : onUnstable ? 'UNSTABLE' : 'STABLE';
+  const lineColor = !buggy.grounded ? '#8ecae6' : onUnstable ? '#ff6b4a' : '#7ae582';
 
   ctx.save();
-  ctx.fillStyle = 'rgba(30, 20, 12, 0.55)';
+  ctx.fillStyle = 'rgba(30, 20, 12, 0.6)';
   ctx.beginPath();
-  ctx.roundRect(16, 16, 220, 54, 8);
+  ctx.roundRect(16, 16, 260, 74, 8);
   ctx.fill();
 
   ctx.fillStyle = '#fff8e7';
   ctx.font = 'bold 16px system-ui, sans-serif';
-  ctx.fillText(`Speed: ${speedKmh} km/h${keys.boost ? '  [BOOST]' : ''}`, 28, 39);
+  ctx.fillText(`Speed: ${speedKmh} km/h${keys.boost ? '  [BOOST]' : ''}`, 28, 38);
+
+  ctx.fillStyle = lineColor;
+  ctx.font = 'bold 13px system-ui, sans-serif';
+  ctx.fillText(`Line: ${lineLabel}   Score: ${Math.floor(scene.score)}`, 28, 58);
 
   ctx.fillStyle = '#f2b880';
-  ctx.font = '12px system-ui, sans-serif';
-  ctx.fillText('A/D: Steer  S: Brake  Space: Jump  Shift: Boost', 28, 58);
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.fillText('A/D: Steer  S: Brake  Space: Jump  Shift: Boost', 28, 76);
   ctx.restore();
 }
 
