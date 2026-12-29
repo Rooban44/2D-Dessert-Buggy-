@@ -178,6 +178,9 @@ function getBuggyBounds() {
 const tutorial = {
   step: 0,
   completed: false,
+  newBestTime: false,
+  newBestScore: false,
+  targetMet: false,
   bannerTimer: 0,
   steps: [
     '1/5 Acceleration: Hold D or Right Arrow to accelerate.',
@@ -234,6 +237,12 @@ function drawTutorial() {
 // Unified game state: 'MENU' | 'PLAYING' | 'PAUSED' | 'WIN' | 'LOSE' | 'UPGRADES'
 let gameState = 'MENU';
 
+// Per-level Time Trial records & target times
+const records = {
+  1: { bestTime: Infinity, bestScore: 0, targetTime: 18.0 },
+  2: { bestTime: Infinity, bestScore: 0, targetTime: 24.0 }
+};
+
 // Persistent race credits & buggy upgrades (0..3)
 const upgrades = {
   credits: 0,
@@ -280,6 +289,9 @@ const scene = {
   stableTime: 0,
   totalDriveTime: 0,
   completed: false,
+  newBestTime: false,
+  newBestScore: false,
+  targetMet: false,
   clouds: [
     { x: 120, y: 85, scale: 1.0, speed: 12 },
     { x: 460, y: 60, scale: 0.75, speed: 8 },
@@ -651,6 +663,20 @@ function updateBuggy(dt) {
       if (scene.checkpointsReached >= CHECKPOINTS.length) {
         scene.completed = true;
         gameState = 'WIN';
+        const rec = records[scene.level];
+        if (scene.elapsedTime <= rec.targetTime) {
+          scene.targetMet = true;
+          scene.score += 120;
+        }
+        if (scene.elapsedTime < rec.bestTime) {
+          rec.bestTime = scene.elapsedTime;
+          scene.newBestTime = true;
+          scene.score += 75;
+        }
+        if (scene.score > rec.bestScore) {
+          rec.bestScore = Math.floor(scene.score);
+          scene.newBestScore = true;
+        }
         upgrades.credits += Math.floor(scene.score / 2);
         if (scene.collisions === 0) {
           scene.score += 150;
@@ -1055,6 +1081,9 @@ function resetRace() {
   scene.totalDriveTime = 0;
   scene.checkpointsReached = 0;
   scene.completed = false;
+  scene.newBestTime = false;
+  scene.newBestScore = false;
+  scene.targetMet = false;
   CHECKPOINTS.forEach((c) => { c.reached = false; });
   SWITCHES.forEach((s) => { s.active = false; });
 }
@@ -1199,7 +1228,12 @@ function drawCompletionScreen() {
 
   ctx.fillStyle = '#ffd166';
   ctx.font = 'bold 18px system-ui, sans-serif';
-  ctx.fillText(`Final Score: ${Math.floor(scene.score)}`, GAME_WIDTH / 2, 315);
+  const badges = [];
+  if (scene.targetMet) badges.push('TARGET TIME!');
+  if (scene.newBestTime) badges.push('NEW BEST TIME!');
+  if (scene.newBestScore) badges.push('HIGH SCORE!');
+  const badgeStr = badges.length > 0 ? `  [${badges.join(' ')}]` : '';
+  ctx.fillText(`Final Score: ${Math.floor(scene.score)}${badgeStr}`, GAME_WIDTH / 2, 315);
 
   ctx.fillStyle = '#f2b880';
   ctx.font = '13px system-ui, sans-serif';
@@ -1264,7 +1298,7 @@ function drawHUD() {
   // Right HUD: Elapsed Time & Distance Travelled
   ctx.fillStyle = 'rgba(30, 20, 12, 0.65)';
   ctx.beginPath();
-  ctx.roundRect(GAME_WIDTH - 216, 16, 200, 78, 8);
+  ctx.roundRect(GAME_WIDTH - 216, 16, 200, 98, 8);
   ctx.fill();
 
   ctx.fillStyle = '#fff8e7';
@@ -1273,6 +1307,11 @@ function drawHUD() {
   ctx.fillText(`Distance: ${Math.floor(scene.distance)} m`, GAME_WIDTH - 202, 58);
   ctx.fillStyle = '#ffd166';
   ctx.fillText(`Lvl ${scene.level}  CP: ${scene.checkpointsReached}/${CHECKPOINTS.length}`, GAME_WIDTH - 202, 78);
+  const rec = records[scene.level];
+  const bestStr = rec.bestTime === Infinity ? '--' : formatTime(rec.bestTime);
+  ctx.fillStyle = '#8ecae6';
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.fillText(`Best: ${bestStr} (Goal ${rec.targetTime}s)`, GAME_WIDTH - 202, 98);
 
   if (buggy.health <= 0) {
     ctx.fillStyle = '#ff4d4d';
