@@ -5,9 +5,59 @@ const ctx = canvas.getContext('2d');
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
 const GROUND_Y = 420;
+const GRAVITY = 1400;
 
 canvas.width = GAME_WIDTH;
 canvas.height = GAME_HEIGHT;
+
+// Input state
+const keys = {
+  left: false,
+  right: false,
+  jump: false
+};
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+  if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
+    keys.jump = true;
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+  if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
+    keys.jump = false;
+  }
+});
+
+// Player-controlled desert buggy
+const buggy = {
+  width: 84,
+  height: 44,
+  x: 140,
+  y: GROUND_Y - 44,
+  vx: 0,
+  vy: 0,
+  speed: 320,
+  jumpForce: -540,
+  grounded: true,
+  wheelAngle: 0
+};
+
+/**
+ * Returns the buggy's axis-aligned collision bounding box.
+ */
+function getBuggyBounds() {
+  return {
+    x: buggy.x,
+    y: buggy.y,
+    width: buggy.width,
+    height: buggy.height
+  };
+}
 
 // Simple scene state for the game loop
 const scene = {
@@ -34,6 +84,48 @@ function update(dt) {
       cloud.x = -120;
     }
   }
+
+  updateBuggy(dt);
+}
+
+/**
+ * Update buggy movement, physics, and collision boundaries.
+ * @param {number} dt - Delta time in seconds.
+ */
+function updateBuggy(dt) {
+  let moveDir = 0;
+  if (keys.left) moveDir -= 1;
+  if (keys.right) moveDir += 1;
+
+  buggy.vx = moveDir * buggy.speed;
+  buggy.x += buggy.vx * dt;
+
+  // Horizontal canvas boundary collision
+  if (buggy.x < 0) {
+    buggy.x = 0;
+  } else if (buggy.x + buggy.width > GAME_WIDTH) {
+    buggy.x = GAME_WIDTH - buggy.width;
+  }
+
+  // Jump when grounded
+  if (keys.jump && buggy.grounded) {
+    buggy.vy = buggy.jumpForce;
+    buggy.grounded = false;
+  }
+
+  // Vertical gravity & ground collision
+  buggy.vy += GRAVITY * dt;
+  buggy.y += buggy.vy * dt;
+
+  const groundTop = GROUND_Y - buggy.height;
+  if (buggy.y >= groundTop) {
+    buggy.y = groundTop;
+    buggy.vy = 0;
+    buggy.grounded = true;
+  }
+
+  // Rotate wheels based on horizontal motion
+  buggy.wheelAngle += (buggy.vx * dt) / 14;
 }
 
 /**
@@ -161,6 +253,90 @@ function drawGround() {
 }
 
 /**
+ * Render a single knobby desert buggy wheel.
+ */
+function drawWheel(cx, cy, radius, angle) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+
+  // Tire
+  ctx.fillStyle = '#222222';
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rim
+  ctx.fillStyle = '#d9a441';
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.52, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Spokes
+  ctx.strokeStyle = '#3b2c1a';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * radius * 0.5, Math.sin(a) * radius * 0.5);
+    ctx.lineTo(-Math.cos(a) * radius * 0.5, -Math.sin(a) * radius * 0.5);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Render the player-controlled desert buggy.
+ */
+function drawBuggy() {
+  const { x, y, width, height, wheelAngle } = buggy;
+  const bounce = buggy.grounded && buggy.vx !== 0 ? Math.sin(scene.time * 24) * 1.5 : 0;
+
+  ctx.save();
+  ctx.translate(x, y + bounce);
+
+  // Main chassis body
+  ctx.fillStyle = '#d64527';
+  ctx.beginPath();
+  ctx.roundRect(4, 14, width - 8, 18, 6);
+  ctx.fill();
+
+  // Roll cage
+  ctx.strokeStyle = '#2b2b2b';
+  ctx.lineWidth = 3.5;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(16, 15);
+  ctx.lineTo(28, 2);
+  ctx.lineTo(54, 2);
+  ctx.lineTo(66, 15);
+  ctx.stroke();
+
+  // Windshield
+  ctx.fillStyle = '#8ecae6';
+  ctx.beginPath();
+  ctx.moveTo(52, 4);
+  ctx.lineTo(64, 14);
+  ctx.lineTo(52, 14);
+  ctx.closePath();
+  ctx.fill();
+
+  // Headlight
+  ctx.fillStyle = '#fff3b0';
+  ctx.beginPath();
+  ctx.arc(width - 6, 20, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wheels
+  const wheelRadius = 13;
+  drawWheel(18, height - wheelRadius, wheelRadius, wheelAngle);
+  drawWheel(width - 18, height - wheelRadius, wheelRadius, wheelAngle);
+
+  ctx.restore();
+}
+
+/**
  * Render the entire frame.
  */
 function render() {
@@ -170,6 +346,7 @@ function render() {
   drawClouds();
   drawDunes();
   drawGround();
+  drawBuggy();
 }
 
 /**
