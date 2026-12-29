@@ -119,6 +119,62 @@ function getBuggyBounds() {
 }
 
 // Simple scene state for the game loop
+// Guided Level 1: Desert Driving Tutorial
+const tutorial = {
+  step: 0,
+  completed: false,
+  bannerTimer: 0,
+  steps: [
+    '1/5 Acceleration: Hold D or Right Arrow to accelerate.',
+    '2/5 Steering: Press A or Left Arrow to steer back.',
+    '3/5 Braking: Hold S or Down Arrow to brake smoothly.',
+    '4/5 Dune Navigation: Press Space to jump over a dune.',
+    '5/5 Stable Line: Drive on the green STABLE sand to build a streak.'
+  ]
+};
+
+function updateTutorial(dt) {
+  if (tutorial.completed) {
+    if (tutorial.bannerTimer > 0) {
+      tutorial.bannerTimer = Math.max(0, tutorial.bannerTimer - dt);
+    }
+    return;
+  }
+
+  if (tutorial.step === 0 && buggy.vx > 150) {
+    tutorial.step = 1;
+  } else if (tutorial.step === 1 && keys.left && buggy.vx < -40) {
+    tutorial.step = 2;
+  } else if (tutorial.step === 2 && keys.brake && Math.abs(buggy.vx) > 20) {
+    tutorial.step = 3;
+  } else if (tutorial.step === 3 && !buggy.grounded) {
+    tutorial.step = 4;
+  } else if (tutorial.step === 4 && scene.stabilityStreak >= 1.5) {
+    tutorial.completed = true;
+    tutorial.bannerTimer = 3.5;
+    scene.score += 100;
+  }
+}
+
+function drawTutorial() {
+  if (tutorial.completed && tutorial.bannerTimer <= 0) return;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(30, 20, 12, 0.72)';
+  ctx.beginPath();
+  ctx.roundRect(GAME_WIDTH / 2 - 220, 16, 440, 42, 8);
+  ctx.fill();
+
+  ctx.fillStyle = tutorial.completed ? '#7ae582' : '#ffd166';
+  ctx.font = 'bold 13px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  const text = tutorial.completed
+    ? 'Tutorial Complete! (+100 pts) Race through the checkpoints!'
+    : tutorial.steps[tutorial.step];
+  ctx.fillText(text, GAME_WIDTH / 2, 42);
+  ctx.restore();
+}
+
 const scene = {
   time: 0,
   elapsedTime: 0,
@@ -232,6 +288,7 @@ function update(dt) {
   }
 
   updateBuggy(dt);
+  updateTutorial(dt);
 }
 
 /**
@@ -811,6 +868,7 @@ function render() {
   drawObstacles();
   drawBuggy();
   drawHUD();
+  drawTutorial();
 }
 
 /**
