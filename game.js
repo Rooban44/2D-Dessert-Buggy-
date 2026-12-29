@@ -260,6 +260,46 @@ function getActiveObstacles() {
   return scene.level === 2 ? OBSTACLES_L2 : OBSTACLES;
 }
 
+// Level 2 moving hazards (rolling tumbleweeds)
+const MOVING_HAZARDS = [
+  { x: 300, minX: 200, maxX: 430, speed: 75, dir: 1, radius: 14 },
+  { x: 660, minX: 540, maxX: 780, speed: 95, dir: -1, radius: 15 }
+];
+
+function updateMovingHazards(dt) {
+  if (scene.level !== 2 || scene.completed) return;
+  for (const h of MOVING_HAZARDS) {
+    h.x += h.speed * h.dir * dt;
+    if (h.x >= h.maxX) {
+      h.x = h.maxX;
+      h.dir = -1;
+    } else if (h.x <= h.minX) {
+      h.x = h.minX;
+      h.dir = 1;
+    }
+  }
+}
+
+function drawMovingHazards() {
+  if (scene.level !== 2) return;
+  for (const h of MOVING_HAZARDS) {
+    const y = getTerrainY(h.x) - h.radius;
+    ctx.save();
+    ctx.translate(h.x, y);
+    ctx.rotate(scene.time * 4 * h.dir);
+    ctx.strokeStyle = '#6f4e37';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, h.radius, 0, Math.PI * 2);
+    ctx.moveTo(-h.radius, 0);
+    ctx.lineTo(h.radius, 0);
+    ctx.moveTo(0, -h.radius);
+    ctx.lineTo(0, h.radius);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 /**
  * Axis-aligned bounding box overlap check.
  */
@@ -279,10 +319,11 @@ function rectsOverlap(a, b) {
  */
 function isUnstableZone(x) {
   if (scene.level === 2) {
-    if (SWITCHES[0].active && x >= 240 && x <= 420) {
+    const shift = Math.sin(scene.time * 0.6) * 28;
+    if (SWITCHES[0].active && x >= 240 + shift && x <= 420 + shift) {
       return false;
     }
-    return UNSTABLE_ZONES_L2.some((z) => x >= z.start && x <= z.end);
+    return UNSTABLE_ZONES_L2.some((z) => x >= z.start + shift && x <= z.end + shift);
   }
   return UNSTABLE_ZONES.some((z) => x >= z.start && x <= z.end);
 }
@@ -343,6 +384,7 @@ function update(dt) {
   }
 
   updateBuggy(dt);
+  updateMovingHazards(dt);
   updateTutorial(dt);
 }
 
@@ -534,6 +576,27 @@ function updateBuggy(dt) {
         }
       }
       break;
+    }
+  }
+
+  // Check collisions with Level 2 moving hazards
+  if (scene.level === 2 && buggy.hitTimer <= 0) {
+    const buggyBox = getBuggyBounds();
+    for (const h of MOVING_HAZARDS) {
+      const hy = getTerrainY(h.x) - h.radius * 2;
+      const hBox = { x: h.x - h.radius, y: hy, width: h.radius * 2, height: h.radius * 2 };
+      if (rectsOverlap(buggyBox, hBox)) {
+        buggy.vx = -buggy.vx * 0.5;
+        buggy.vy = -150;
+        buggy.grounded = false;
+        buggy.hitTimer = 0.65;
+        buggy.recovering = 0.3;
+        buggy.health = Math.max(0, buggy.health - 15);
+        scene.collisions += 1;
+        scene.stabilityStreak = 0;
+        scene.score = Math.max(0, scene.score - 15);
+        break;
+      }
     }
   }
 
@@ -1043,6 +1106,7 @@ function render() {
   drawSwitches();
   drawCheckpoints();
   drawObstacles();
+  drawMovingHazards();
   drawBuggy();
   drawHUD();
   drawTutorial();
