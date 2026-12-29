@@ -43,6 +43,7 @@ window.addEventListener('keydown', (e) => {
     buggy.recovering = 0;
     if (buggy.health <= 0) {
       buggy.health = buggy.maxHealth;
+  buggy.fuel = buggy.maxFuel;
       scene.stabilityStreak = 0;
     }
   }
@@ -89,6 +90,8 @@ const buggy = {
   hitTimer: 0,
   health: 100,
   maxHealth: 100,
+  fuel: 100,
+  maxFuel: 100,
   recovering: 0
 };
 
@@ -328,8 +331,10 @@ function updateBuggy(dt) {
     ? getTerrainCondition(centerX)
     : { label: 'AIRBORNE', color: '#8ecae6', traction: 1.0, speedMult: 1.0, accelMult: 1.0, frictionMult: 1.0 };
 
-  const activeMaxSpeed = (keys.boost ? buggy.boostMaxSpeed : buggy.maxSpeed) * terrain.speedMult;
-  const baseAccel = (keys.boost ? buggy.boostAccel : buggy.accel) * terrain.accelMult;
+  const hasFuel = scene.level < 2 || buggy.fuel > 0;
+  const canBoost = keys.boost && hasFuel;
+  const activeMaxSpeed = (canBoost ? buggy.boostMaxSpeed : buggy.maxSpeed) * terrain.speedMult;
+  const baseAccel = (canBoost ? buggy.boostAccel : buggy.accel) * terrain.accelMult;
   const recoveryFactor = buggy.recovering > 0 ? 0.35 : 1;
   const controlFactor = (buggy.grounded ? terrain.traction : buggy.airControl) * recoveryFactor;
 
@@ -340,7 +345,12 @@ function updateBuggy(dt) {
     } else if (buggy.vx < 0) {
       buggy.vx = Math.min(0, buggy.vx + buggy.brakeDecel * dt);
     }
-  } else if (steerDir !== 0) {
+  } else if (steerDir !== 0 && hasFuel) {
+    if (scene.level === 2) {
+      const burnRate = canBoost ? 18 : 8;
+      const terrainBurn = terrain.label === 'LOOSE' ? 1.5 : 1.0;
+      buggy.fuel = Math.max(0, buggy.fuel - burnRate * terrainBurn * dt);
+    }
     buggy.facing = steerDir;
     const reversing = (steerDir > 0 && buggy.vx < 0) || (steerDir < 0 && buggy.vx > 0);
     const rate = reversing
@@ -860,6 +870,7 @@ function resetRace() {
   buggy.vy = 0;
   buggy.angle = 0;
   buggy.health = buggy.maxHealth;
+  buggy.fuel = buggy.maxFuel;
   buggy.hitTimer = 0;
   buggy.recovering = 0;
   scene.elapsedTime = 0;
@@ -928,7 +939,7 @@ function drawHUD() {
   // Left HUD: Speed, Terrain, Score, Damage Status
   ctx.fillStyle = 'rgba(30, 20, 12, 0.65)';
   ctx.beginPath();
-  ctx.roundRect(16, 16, 330, 102, 8);
+  ctx.roundRect(16, 16, 330, scene.level === 2 ? 118 : 102, 8);
   ctx.fill();
 
   ctx.fillStyle = '#fff8e7';
@@ -951,7 +962,19 @@ function drawHUD() {
 
   ctx.fillStyle = '#f2b880';
   ctx.font = '11px system-ui, sans-serif';
-  ctx.fillText('A/D: Steer  S: Brake  Space: Jump  Shift: Boost  R: Recover', 28, 108);
+  if (scene.level === 2) {
+    const fuelRatio = buggy.fuel / buggy.maxFuel;
+    ctx.fillStyle = '#ffd166';
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.fillText(`Fuel: ${Math.ceil(buggy.fuel)}%`, 28, 108);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.fillRect(105, 99, 163, 8);
+    ctx.fillStyle = fuelRatio > 0.25 ? '#ffd166' : '#ff4d4d';
+    ctx.fillRect(105, 99, 163 * fuelRatio, 8);
+  }
+  ctx.fillStyle = '#f2b880';
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.fillText('A/D: Steer  S: Brake  Space: Jump  Shift: Boost  R: Recover', 28, scene.level === 2 ? 124 : 108);
 
   // Right HUD: Elapsed Time & Distance Travelled
   ctx.fillStyle = 'rgba(30, 20, 12, 0.65)';
@@ -970,6 +993,10 @@ function drawHUD() {
     ctx.fillStyle = '#ff4d4d';
     ctx.font = 'bold 20px system-ui, sans-serif';
     ctx.fillText('BUGGY WRECKED - Press R to Recover', GAME_WIDTH / 2 - 175, 130);
+  } else if (scene.level === 2 && buggy.fuel <= 0) {
+    ctx.fillStyle = '#ffd166';
+    ctx.font = 'bold 18px system-ui, sans-serif';
+    ctx.fillText('OUT OF FUEL - Coast or Press R to Refuel', GAME_WIDTH / 2 - 185, 130);
   }
   ctx.restore();
 }
