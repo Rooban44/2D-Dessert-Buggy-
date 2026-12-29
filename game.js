@@ -32,6 +32,14 @@ window.addEventListener('keydown', (e) => {
     scene.level = scene.level === 1 ? 2 : 1;
     resetRace();
   }
+  if (e.code === 'Digit1') {
+    scene.level = 1;
+    resetRace();
+  }
+  if (e.code === 'Digit2') {
+    scene.level = 2;
+    resetRace();
+  }
   if (e.code === 'KeyR') {
     if (scene.completed) {
       resetRace();
@@ -101,7 +109,8 @@ const buggy = {
  * @returns {number}
  */
 function getTerrainY(x) {
-  const difficulty = 0.75 + (x / GAME_WIDTH) * 0.65;
+  const levelScale = scene.level === 2 ? 1.25 : 1.0;
+  const difficulty = (0.75 + (x / GAME_WIDTH) * 0.65) * levelScale;
   const dune1 = Math.sin(x * 0.0085) * 24 * difficulty;
   const dune2 = Math.sin(x * 0.022 + 1.2) * 11 * difficulty;
   return GROUND_Y - 12 + dune1 + dune2;
@@ -213,6 +222,11 @@ const UNSTABLE_ZONES = [
   { start: 590, end: 720 }
 ];
 
+const UNSTABLE_ZONES_L2 = [
+  { start: 240, end: 420 },
+  { start: 540, end: 740 }
+];
+
 // Race checkpoints along the desert track
 const CHECKPOINTS = [
   { x: 320, label: 'CP 1', reached: false },
@@ -234,6 +248,18 @@ const OBSTACLES = [
   { type: 'cactus', x: 835, width: 26, height: 50 }
 ];
 
+const OBSTACLES_L2 = [
+  { type: 'cactus', x: 150, width: 28, height: 56 },
+  { type: 'rock', x: 350, width: 36, height: 24 },
+  { type: 'rock', x: 470, width: 40, height: 26 },
+  { type: 'rock', x: 755, width: 36, height: 24 },
+  { type: 'cactus', x: 835, width: 26, height: 50 }
+];
+
+function getActiveObstacles() {
+  return scene.level === 2 ? OBSTACLES_L2 : OBSTACLES;
+}
+
 /**
  * Axis-aligned bounding box overlap check.
  */
@@ -252,8 +278,11 @@ function rectsOverlap(a, b) {
  * @returns {boolean}
  */
 function isUnstableZone(x) {
-  if (scene.level === 2 && SWITCHES[0].active && x >= 260 && x <= 390) {
-    return false;
+  if (scene.level === 2) {
+    if (SWITCHES[0].active && x >= 240 && x <= 420) {
+      return false;
+    }
+    return UNSTABLE_ZONES_L2.some((z) => x >= z.start && x <= z.end);
   }
   return UNSTABLE_ZONES.some((z) => x >= z.start && x <= z.end);
 }
@@ -511,7 +540,7 @@ function updateBuggy(dt) {
   // Check collisions with dune obstacles & environmental objects
   if (buggy.hitTimer <= 0) {
     const buggyBox = getBuggyBounds();
-    for (const obs of OBSTACLES) {
+    for (const obs of getActiveObstacles()) {
       if (scene.level === 2 && SWITCHES[1].active && obs.x === 755) {
         continue;
       }
@@ -748,7 +777,7 @@ function drawSwitches() {
 }
 
 function drawObstacles() {
-  for (const obs of OBSTACLES) {
+  for (const obs of getActiveObstacles()) {
     if (scene.level === 2 && SWITCHES[1].active && obs.x === 755) {
       continue;
     }
