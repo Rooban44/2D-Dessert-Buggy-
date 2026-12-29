@@ -29,6 +29,7 @@ window.addEventListener('keydown', (e) => {
     keys.boost = true;
   }
   if (e.code === 'Enter' && scene.completed) {
+    scene.level = scene.level === 1 ? 2 : 1;
     resetRace();
   }
   if (e.code === 'KeyR') {
@@ -189,6 +190,7 @@ const scene = {
   distance: 0,
   score: 0,
   stabilityStreak: 0,
+  level: 1,
   lap: 1,
   checkpointsReached: 0,
   collisions: 0,
@@ -213,6 +215,12 @@ const CHECKPOINTS = [
   { x: 320, label: 'CP 1', reached: false },
   { x: 640, label: 'CP 2', reached: false },
   { x: 900, label: 'FINISH', reached: false }
+];
+
+// Level 2 environmental switches
+const SWITCHES = [
+  { x: 220, label: 'FIRM SAND', effect: 'stabilize', active: false },
+  { x: 530, label: 'CLEAR ROCK', effect: 'clearRock', active: false }
 ];
 
 // Collidable dune obstacles and environmental objects
@@ -241,6 +249,9 @@ function rectsOverlap(a, b) {
  * @returns {boolean}
  */
 function isUnstableZone(x) {
+  if (scene.level === 2 && SWITCHES[0].active && x >= 260 && x <= 390) {
+    return false;
+  }
   return UNSTABLE_ZONES.some((z) => x >= z.start && x <= z.end);
 }
 
@@ -460,6 +471,16 @@ function updateBuggy(dt) {
   // Rotate wheels based on horizontal motion
   buggy.wheelAngle += (buggy.vx * dt) / 14;
 
+  // Check Level 2 environmental switches
+  if (scene.level === 2) {
+    for (const sw of SWITCHES) {
+      if (!sw.active && Math.abs(centerX - sw.x) < 24) {
+        sw.active = true;
+        scene.score += 30;
+      }
+    }
+  }
+
   // Check checkpoint progression
   for (const cp of CHECKPOINTS) {
     if (!cp.reached && Math.abs(centerX - cp.x) < 26) {
@@ -481,6 +502,9 @@ function updateBuggy(dt) {
   if (buggy.hitTimer <= 0) {
     const buggyBox = getBuggyBounds();
     for (const obs of OBSTACLES) {
+      if (scene.level === 2 && SWITCHES[1].active && obs.x === 755) {
+        continue;
+      }
       const groundY = getTerrainY(obs.x);
       const obsBox = {
         x: obs.x - obs.width / 2,
@@ -695,8 +719,29 @@ function drawCheckpoints() {
   }
 }
 
+function drawSwitches() {
+  if (scene.level !== 2) return;
+  for (const sw of SWITCHES) {
+    const y = getTerrainY(sw.x);
+    ctx.save();
+    ctx.fillStyle = sw.active ? '#7ae582' : '#ff6b4a';
+    ctx.beginPath();
+    ctx.roundRect(sw.x - 14, y - 8, 28, 8, 4);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff8e7';
+    ctx.font = 'bold 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(sw.active ? `${sw.label} ON` : sw.label, sw.x, y - 14);
+    ctx.restore();
+  }
+}
+
 function drawObstacles() {
   for (const obs of OBSTACLES) {
+    if (scene.level === 2 && SWITCHES[1].active && obs.x === 755) {
+      continue;
+    }
     const y = getTerrainY(obs.x) + 4;
     if (obs.type === 'cactus') {
       drawCactus(obs.x, y, obs.height / 64);
@@ -827,6 +872,7 @@ function resetRace() {
   scene.checkpointsReached = 0;
   scene.completed = false;
   CHECKPOINTS.forEach((c) => { c.reached = false; });
+  SWITCHES.forEach((s) => { s.active = false; });
 }
 
 function drawCompletionScreen() {
@@ -861,7 +907,8 @@ function drawCompletionScreen() {
 
   ctx.fillStyle = '#f2b880';
   ctx.font = '13px system-ui, sans-serif';
-  ctx.fillText('Press Enter or R to Play Again', GAME_WIDTH / 2, 348);
+  const nextPrompt = scene.level === 1 ? 'Press Enter for Level 2 (or R to Replay)' : 'Press Enter or R to Play Again';
+  ctx.fillText(nextPrompt, GAME_WIDTH / 2, 348);
   ctx.restore();
 }
 
@@ -917,7 +964,7 @@ function drawHUD() {
   ctx.fillText(`Time: ${formatTime(scene.elapsedTime)}`, GAME_WIDTH - 202, 38);
   ctx.fillText(`Distance: ${Math.floor(scene.distance)} m`, GAME_WIDTH - 202, 58);
   ctx.fillStyle = '#ffd166';
-  ctx.fillText(`Lap ${scene.lap}  CP: ${scene.checkpointsReached}/${CHECKPOINTS.length}`, GAME_WIDTH - 202, 78);
+  ctx.fillText(`Lvl ${scene.level}  CP: ${scene.checkpointsReached}/${CHECKPOINTS.length}`, GAME_WIDTH - 202, 78);
 
   if (buggy.health <= 0) {
     ctx.fillStyle = '#ff4d4d';
@@ -937,6 +984,7 @@ function render() {
   drawClouds();
   drawDunes();
   drawGround();
+  drawSwitches();
   drawCheckpoints();
   drawObstacles();
   drawBuggy();
