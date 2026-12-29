@@ -36,6 +36,22 @@ window.addEventListener('keydown', (e) => {
     if (gameState === 'PLAYING') gameState = 'PAUSED';
     else if (gameState === 'PAUSED') gameState = 'PLAYING';
   }
+  if (e.code === 'KeyU' && (gameState === 'MENU' || gameState === 'WIN')) {
+    gameState = 'UPGRADES';
+    return;
+  }
+  if (e.code === 'Escape' && gameState === 'UPGRADES') {
+    gameState = 'MENU';
+    return;
+  }
+  if (gameState === 'UPGRADES') {
+    if (e.code === 'Digit1') buyUpgrade('engine');
+    if (e.code === 'Digit2') buyUpgrade('tires');
+    if (e.code === 'Digit3') buyUpgrade('suspension');
+    if (e.code === 'Digit4') buyUpgrade('durability');
+    if (e.code === 'KeyM') gameState = 'MENU';
+    return;
+  }
   if (e.code === 'KeyM' && (gameState === 'PAUSED' || gameState === 'WIN' || gameState === 'LOSE')) {
     gameState = 'MENU';
   }
@@ -215,7 +231,41 @@ function drawTutorial() {
 }
 
 // Unified game state: 'MENU' | 'PLAYING' | 'PAUSED' | 'WIN' | 'LOSE'
+// Unified game state: 'MENU' | 'PLAYING' | 'PAUSED' | 'WIN' | 'LOSE' | 'UPGRADES'
 let gameState = 'MENU';
+
+// Persistent race credits & buggy upgrades (0..3)
+const upgrades = {
+  credits: 0,
+  engine: 0,
+  tires: 0,
+  suspension: 0,
+  durability: 0
+};
+
+function getUpgradeCost(level) {
+  return 50 * (level + 1);
+}
+
+function buyUpgrade(key) {
+  const lvl = upgrades[key];
+  if (lvl >= 3) return;
+  const cost = getUpgradeCost(lvl);
+  if (upgrades.credits >= cost) {
+    upgrades.credits -= cost;
+    upgrades[key] += 1;
+    applyUpgrades();
+  }
+}
+
+function applyUpgrades() {
+  buggy.maxSpeed = 380 * (1 + upgrades.engine * 0.12);
+  buggy.boostMaxSpeed = 520 * (1 + upgrades.engine * 0.12);
+  buggy.accel = 860 * (1 + upgrades.engine * 0.12);
+  buggy.jumpForce = -540 * (1 + upgrades.suspension * 0.08);
+  buggy.maxHealth = 100 + upgrades.durability * 20;
+  buggy.health = buggy.maxHealth;
+}
 
 const scene = {
   time: 0,
@@ -435,7 +485,8 @@ function updateBuggy(dt) {
   const activeMaxSpeed = (canBoost ? buggy.boostMaxSpeed : buggy.maxSpeed) * terrain.speedMult;
   const baseAccel = (canBoost ? buggy.boostAccel : buggy.accel) * terrain.accelMult;
   const recoveryFactor = buggy.recovering > 0 ? 0.35 : 1;
-  const controlFactor = (buggy.grounded ? terrain.traction : buggy.airControl) * recoveryFactor;
+  const tireBonus = buggy.grounded ? Math.min(1, terrain.traction + upgrades.tires * 0.1) : buggy.airControl;
+  const controlFactor = tireBonus * recoveryFactor;
 
   if (keys.brake && buggy.grounded) {
     // Active braking toward a stop
@@ -542,7 +593,7 @@ function updateBuggy(dt) {
     // Landing detection & landing stability calculation
     if (!prevGrounded && impactSpeed > 120) {
       const angleDiff = Math.abs(buggy.angle - slope);
-      if (angleDiff < 0.28) {
+      if (angleDiff < 0.28 + upgrades.suspension * 0.06) {
         buggy.vx *= 1.08;
         scene.score += 20;
       } else {
@@ -600,6 +651,7 @@ function updateBuggy(dt) {
       if (scene.checkpointsReached >= CHECKPOINTS.length) {
         scene.completed = true;
         gameState = 'WIN';
+        upgrades.credits += Math.floor(scene.score / 2);
         if (scene.collisions === 0) {
           scene.score += 150;
         }
@@ -650,7 +702,7 @@ function updateBuggy(dt) {
         buggy.hitTimer = 0.75;
         scene.stabilityStreak = 0;
         scene.score = Math.max(0, scene.score - 25);
-        buggy.health = Math.max(0, buggy.health - 20);
+        buggy.health = Math.max(0, buggy.health - Math.max(6, 20 - upgrades.durability * 3));
         scene.collisions += 1;
         buggy.recovering = 0.4;
         break;
@@ -1029,7 +1081,7 @@ function drawMenuScreen() {
 
   ctx.fillStyle = '#7ae582';
   ctx.font = 'bold 15px system-ui, sans-serif';
-  ctx.fillText(`Press Enter to Start Level ${scene.level}`, GAME_WIDTH / 2, 312);
+  ctx.fillText(`Press Enter to Start Level ${scene.level}  |  U: Garage (${upgrades.credits} cr)`, GAME_WIDTH / 2, 312);
 
   ctx.fillStyle = '#f2b880';
   ctx.font = '12px system-ui, sans-serif';
@@ -1080,6 +1132,42 @@ function drawLoseScreen() {
   ctx.fillText(`Score: ${Math.floor(scene.score)}   Distance: ${Math.floor(scene.distance)} m`, GAME_WIDTH / 2, 252);
   ctx.fillStyle = '#ffd166';
   ctx.fillText('Press R to Restart  |  Press M for Main Menu', GAME_WIDTH / 2, 302);
+  ctx.restore();
+}
+
+function drawUpgradesScreen() {
+  ctx.save();
+  ctx.fillStyle = 'rgba(20, 14, 8, 0.86)';
+  ctx.beginPath();
+  ctx.roundRect(GAME_WIDTH / 2 - 230, 115, 460, 290, 12);
+  ctx.fill();
+  ctx.strokeStyle = '#ffd166';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd166';
+  ctx.font = 'bold 24px system-ui, sans-serif';
+  ctx.fillText(`BUGGY GARAGE  (${upgrades.credits} Credits)`, GAME_WIDTH / 2, 158);
+
+  const items = [
+    { key: 'engine', num: 1, label: 'Engine Power (+Speed/Accel)' },
+    { key: 'tires', num: 2, label: 'Tyre Grip (+Dune Traction)' },
+    { key: 'suspension', num: 3, label: 'Suspension (+Jump/Landing)' },
+    { key: 'durability', num: 4, label: 'Durability (+HP/Armor)' }
+  ];
+
+  ctx.font = 'bold 15px system-ui, sans-serif';
+  items.forEach((item, idx) => {
+    const lvl = upgrades[item.key];
+    const costText = lvl >= 3 ? 'MAX' : `${getUpgradeCost(lvl)} cr`;
+    ctx.fillStyle = lvl >= 3 ? '#7ae582' : '#fff8e7';
+    ctx.fillText(`[${item.num}] ${item.label}  Lv ${lvl}/3  (${costText})`, GAME_WIDTH / 2, 205 + idx * 36);
+  });
+
+  ctx.fillStyle = '#f2b880';
+  ctx.font = '13px system-ui, sans-serif';
+  ctx.fillText('Press 1-4 to Upgrade  |  Press M or Esc for Menu', GAME_WIDTH / 2, 375);
   ctx.restore();
 }
 
@@ -1221,6 +1309,7 @@ function render() {
   else if (gameState === 'PAUSED') drawPauseScreen();
   else if (gameState === 'WIN') drawCompletionScreen();
   else if (gameState === 'LOSE') drawLoseScreen();
+  else if (gameState === 'UPGRADES') drawUpgradesScreen();
 }
 
 /**
