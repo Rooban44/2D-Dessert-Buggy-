@@ -14,12 +14,14 @@ canvas.height = GAME_HEIGHT;
 const keys = {
   left: false,
   right: false,
+  brake: false,
   jump: false
 };
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
   if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+  if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.brake = true;
   if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
     keys.jump = true;
   }
@@ -28,6 +30,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
   if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+  if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.brake = false;
   if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
     keys.jump = false;
   }
@@ -41,9 +44,13 @@ const buggy = {
   y: GROUND_Y - 44,
   vx: 0,
   vy: 0,
-  speed: 320,
+  maxSpeed: 380,
+  accel: 900,
+  brakeDecel: 1400,
+  friction: 550,
   jumpForce: -540,
   grounded: true,
+  facing: 1,
   wheelAngle: 0
 };
 
@@ -93,18 +100,42 @@ function update(dt) {
  * @param {number} dt - Delta time in seconds.
  */
 function updateBuggy(dt) {
-  let moveDir = 0;
-  if (keys.left) moveDir -= 1;
-  if (keys.right) moveDir += 1;
+  let steerDir = 0;
+  if (keys.left) steerDir -= 1;
+  if (keys.right) steerDir += 1;
 
-  buggy.vx = moveDir * buggy.speed;
+  if (keys.brake) {
+    // Active braking toward a stop
+    if (buggy.vx > 0) {
+      buggy.vx = Math.max(0, buggy.vx - buggy.brakeDecel * dt);
+    } else if (buggy.vx < 0) {
+      buggy.vx = Math.min(0, buggy.vx + buggy.brakeDecel * dt);
+    }
+  } else if (steerDir !== 0) {
+    buggy.facing = steerDir;
+    // Apply stronger deceleration when reversing direction, otherwise accelerate
+    const reversing = (steerDir > 0 && buggy.vx < 0) || (steerDir < 0 && buggy.vx > 0);
+    const rate = reversing ? buggy.brakeDecel : buggy.accel;
+    buggy.vx += steerDir * rate * dt;
+    buggy.vx = Math.max(-buggy.maxSpeed, Math.min(buggy.maxSpeed, buggy.vx));
+  } else {
+    // Natural rolling friction when coasting
+    if (buggy.vx > 0) {
+      buggy.vx = Math.max(0, buggy.vx - buggy.friction * dt);
+    } else if (buggy.vx < 0) {
+      buggy.vx = Math.min(0, buggy.vx + buggy.friction * dt);
+    }
+  }
+
   buggy.x += buggy.vx * dt;
 
   // Horizontal canvas boundary collision
   if (buggy.x < 0) {
     buggy.x = 0;
+    buggy.vx = 0;
   } else if (buggy.x + buggy.width > GAME_WIDTH) {
     buggy.x = GAME_WIDTH - buggy.width;
+    buggy.vx = 0;
   }
 
   // Jump when grounded
@@ -290,11 +321,13 @@ function drawWheel(cx, cy, radius, angle) {
  * Render the player-controlled desert buggy.
  */
 function drawBuggy() {
-  const { x, y, width, height, wheelAngle } = buggy;
-  const bounce = buggy.grounded && buggy.vx !== 0 ? Math.sin(scene.time * 24) * 1.5 : 0;
+  const { x, y, width, height, wheelAngle, facing } = buggy;
+  const bounce = buggy.grounded && Math.abs(buggy.vx) > 5 ? Math.sin(scene.time * 24) * 1.5 : 0;
 
   ctx.save();
-  ctx.translate(x, y + bounce);
+  ctx.translate(x + width / 2, y + bounce);
+  ctx.scale(facing, 1);
+  ctx.translate(-width / 2, 0);
 
   // Main chassis body
   ctx.fillStyle = '#d64527';
