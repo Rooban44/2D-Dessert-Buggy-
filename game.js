@@ -152,6 +152,42 @@ function isUnstableZone(x) {
   return UNSTABLE_ZONES.some((z) => x >= z.start && x <= z.end);
 }
 
+/**
+ * Evaluate terrain condition and traction/speed modifiers at X.
+ * @param {number} x
+ */
+function getTerrainCondition(x) {
+  const slope = Math.abs(getTerrainSlope(x));
+  if (isUnstableZone(x)) {
+    return {
+      label: 'LOOSE',
+      color: '#ff6b4a',
+      traction: 0.58,
+      speedMult: 0.72,
+      accelMult: 0.65,
+      frictionMult: 1.85
+    };
+  }
+  if (slope > 0.22) {
+    return {
+      label: 'STEEP',
+      color: '#ffd166',
+      traction: 0.72,
+      speedMult: 0.84,
+      accelMult: 0.75,
+      frictionMult: 1.35
+    };
+  }
+  return {
+    label: 'STABLE',
+    color: '#7ae582',
+    traction: 1.0,
+    speedMult: 1.0,
+    accelMult: 1.0,
+    frictionMult: 1.0
+  };
+}
+
 let lastTimestamp = 0;
 
 /**
@@ -181,10 +217,13 @@ function updateBuggy(dt) {
   if (keys.right) steerDir += 1;
 
   const centerX = buggy.x + buggy.width / 2;
-  const onUnstable = buggy.grounded && isUnstableZone(centerX);
-  const activeMaxSpeed = (keys.boost ? buggy.boostMaxSpeed : buggy.maxSpeed) * (onUnstable ? 0.72 : 1);
-  const baseAccel = (keys.boost ? buggy.boostAccel : buggy.accel) * (onUnstable ? 0.75 : 1);
-  const controlFactor = buggy.grounded ? 1 : buggy.airControl;
+  const terrain = buggy.grounded
+    ? getTerrainCondition(centerX)
+    : { label: 'AIRBORNE', color: '#8ecae6', traction: 1.0, speedMult: 1.0, accelMult: 1.0, frictionMult: 1.0 };
+
+  const activeMaxSpeed = (keys.boost ? buggy.boostMaxSpeed : buggy.maxSpeed) * terrain.speedMult;
+  const baseAccel = (keys.boost ? buggy.boostAccel : buggy.accel) * terrain.accelMult;
+  const controlFactor = buggy.grounded ? terrain.traction : buggy.airControl;
 
   if (keys.brake && buggy.grounded) {
     // Active braking toward a stop
@@ -204,7 +243,7 @@ function updateBuggy(dt) {
   } else {
     // Sand friction on ground (heavier in unstable loose sand), lighter drag in air
     const drag = buggy.grounded
-      ? buggy.sandFriction * (onUnstable ? 1.85 : 1)
+      ? buggy.sandFriction * terrain.frictionMult
       : buggy.airDrag;
     if (buggy.vx > 0) {
       buggy.vx = Math.max(0, buggy.vx - drag * dt);
@@ -244,6 +283,17 @@ function updateBuggy(dt) {
     buggy.hitTimer = Math.max(0, buggy.hitTimer - dt);
   }
 
+  // Auto-launch off elevated dune crests at high speed
+  const prevGrounded = buggy.grounded;
+  const prevSlope = getTerrainSlope(centerX);
+  if (buggy.grounded && Math.abs(buggy.vx) > 220 && prevSlope < -0.18 && buggy.vx > 0) {
+    buggy.vy = -Math.min(340, Math.abs(buggy.vx) * 0.65);
+    buggy.grounded = false;
+  } else if (buggy.grounded && Math.abs(buggy.vx) > 220 && prevSlope > 0.18 && buggy.vx < 0) {
+    buggy.vy = -Math.min(340, Math.abs(buggy.vx) * 0.65);
+    buggy.grounded = false;
+  }
+
   // Jump when grounded
   if (keys.jump && buggy.grounded) {
     buggy.vy = buggy.jumpForce;
@@ -254,21 +304,37 @@ function updateBuggy(dt) {
   buggy.vy += GRAVITY * dt;
   buggy.y += buggy.vy * dt;
 
-  const centerX = buggy.x + buggy.width / 2;
   const groundTop = getTerrainY(centerX) - buggy.height;
   if (buggy.y >= groundTop) {
     buggy.y = groundTop;
+    const impactSpeed = buggy.vy;
     buggy.vy = 0;
     buggy.grounded = true;
-    buggy.angle = getTerrainSlope(centerX);
+    const slope = getTerrainSlope(centerX);
+
+    // Landing detection & landing stability calculation
+    if (!prevGrounded && impactSpeed > 120) {
+      const angleDiff = Math.abs(buggy.angle - slope);
+      if (angleDiff < 0.28) {
+        buggy.vx *= 1.08;
+        scene.score += 20;
+      } else {
+        buggy.vx *= 0.65;
+        scene.stabilityStreak = 0;
+      }
+    }
+    buggy.angle = slope;
   } else {
     buggy.grounded = false;
-    buggy.angle *= 0.92;
+    // Airborne pitch control
+    if (keys.left) buggy.angle -= 1.6 * dt;
+    if (keys.right) buggy.angle += 1.6 * dt;
+    buggy.angle = Math.max(-0.6, Math.min(0.6, buggy.angle));
   }
 
   // Reward maintaining control on stable driving lines
   if (buggy.grounded && Math.abs(buggy.vx) > 60) {
-    if (!onUnstable) {
+    if (terrain.label !== 'LOOSE') {
       scene.stabilityStreak += dt;
       const multiplier = 1 + Math.min(3, Math.floor(scene.stabilityStreak / 2));
       scene.score += 15 * multiplier * dt;
@@ -582,23 +648,24 @@ function drawBuggy() {
 function drawHUD() {
   const speedKmh = Math.round(Math.abs(buggy.vx) * 0.25);
   const centerX = buggy.x + buggy.width / 2;
-  const onUnstable = buggy.grounded && isUnstableZone(centerX);
-  const lineLabel = !buggy.grounded ? 'AIRBORNE' : onUnstable ? 'UNSTABLE' : 'STABLE';
-  const lineColor = !buggy.grounded ? '#8ecae6' : onUnstable ? '#ff6b4a' : '#7ae582';
+  const terrain = buggy.grounded
+    ? getTerrainCondition(centerX)
+    : { label: 'AIRBORNE', color: '#8ecae6', traction: 1.0 };
+  const tractionPct = Math.round(terrain.traction * 100);
 
   ctx.save();
   ctx.fillStyle = 'rgba(30, 20, 12, 0.6)';
   ctx.beginPath();
-  ctx.roundRect(16, 16, 260, 74, 8);
+  ctx.roundRect(16, 16, 290, 74, 8);
   ctx.fill();
 
   ctx.fillStyle = '#fff8e7';
   ctx.font = 'bold 16px system-ui, sans-serif';
   ctx.fillText(`Speed: ${speedKmh} km/h${keys.boost ? '  [BOOST]' : ''}`, 28, 38);
 
-  ctx.fillStyle = lineColor;
+  ctx.fillStyle = terrain.color;
   ctx.font = 'bold 13px system-ui, sans-serif';
-  ctx.fillText(`Line: ${lineLabel}   Score: ${Math.floor(scene.score)}`, 28, 58);
+  ctx.fillText(`Terrain: ${terrain.label} (${tractionPct}%)   Score: ${Math.floor(scene.score)}`, 28, 58);
 
   ctx.fillStyle = '#f2b880';
   ctx.font = '11px system-ui, sans-serif';
